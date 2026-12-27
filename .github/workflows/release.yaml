@@ -11,33 +11,56 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-amd64
+            os: ubuntu-latest
+            binary: tpaper-linux-amd64
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            binary: tpaper-linux-arm64
+          - name: darwin-arm64
+            os: macos-latest
+            binary: tpaper-darwin-arm64
+          - name: darwin-amd64
+            os: macos-15-intel
+            binary: tpaper-darwin-amd64
+          - name: windows-amd64
+            os: windows-latest
+            binary: tpaper-windows-amd64.exe
+          - name: windows-arm64
+            os: windows-11-arm
+            binary: tpaper-windows-arm64.exe
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
 
       - name: Get version
         id: version
+        shell: bash
         run: |
           VERSION=$(echo "${{ github.ref_name }}" | sed 's/^v//')
-          echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Build with Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.3.14"
+          bun-version: "1.5.0"
 
-      - run: bun ci --cpu="*" --os="*"
+      - run: bun ci
 
-      - run: bun run build
+      - run: bun run build:aot
         env:
           VERSION: ${{ steps.version.outputs.VERSION }}
 
       - uses: actions/upload-artifact@v7
         with:
-          name: build-binaries
-          path: build_artifacts/
+          name: build-${{ matrix.name }}
+          path: build_artifacts/${{ matrix.binary }}
 
   release:
     needs: build
@@ -147,8 +170,9 @@ jobs:
       - uses: actions/download-artifact@v8
         if: steps.check.outputs.EXISTS == 'false'
         with:
-          name: build-binaries
+          pattern: build-*
           path: build_artifacts/
+          merge-multiple: true
 
       - name: Package artifacts
         if: steps.check.outputs.EXISTS == 'false'
@@ -164,6 +188,7 @@ jobs:
 
             mkdir -p "$ARCHIVE_DIR"
             cp "build_artifacts/${BINARY}" "$ARCHIVE_DIR/tpaper"
+            chmod +x "$ARCHIVE_DIR/tpaper"
             cp README.md LICENSE "$ARCHIVE_DIR/"
 
             tar -czf "dist/${ARCHIVE_DIR}.tar.gz" "$ARCHIVE_DIR"
@@ -202,4 +227,4 @@ jobs:
 
       - uses: geekyeggo/delete-artifact@v6
         with:
-          name: build-binaries
+          name: build-*
